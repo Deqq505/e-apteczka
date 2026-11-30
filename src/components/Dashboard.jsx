@@ -74,7 +74,7 @@ const Dashboard = ({ showToast }) => {
   const [isActivityLogOpen, setIsActivityLogOpen] = useState(false);
 
   const { register: registerCabinet, handleSubmit: handleCabinetSubmit, reset: resetCabinet, formState: { errors: cabinetErrors, isSubmitting: isCabinetSubmitting } } = useForm();
-
+  const [currentUserId, setCurrentUserId] = useState(null);
   // Nasłuchiwanie na logo z Headera
   useEffect(() => {
     const handleResetToHome = () => setView('list');
@@ -184,6 +184,7 @@ const Dashboard = ({ showToast }) => {
     const { data: { user } } = await supabase.auth.getUser();
     
     if (!user) return;
+    setCurrentUserId(user.id);
 
     // Pobieranie szafki
     const { data, error } = await supabase
@@ -203,20 +204,20 @@ const Dashboard = ({ showToast }) => {
   useEffect(() => {
     fetchCabinets();
   }, []);
-  
-//Wypisanie leków z szafki
-    const fetchMedications = async () => {
-      if (!selectedCabinet || view !== 'list') return; 
 
-      const { data, error } = await supabase
-        .from('zasoby')
-        .select('*')
-        .eq('id_szafki', selectedCabinet);
+  //Wypisanie leków z szafki
+  const fetchMedications = async () => {
+    if (!selectedCabinet || view !== 'list') return;
 
-      if (!error) {
-        setMedications(data || []);
-      }
-    };
+    const { data, error } = await supabase
+      .from('zasoby')
+      .select('*')
+      .eq('id_szafki', selectedCabinet);
+
+    if (!error) {
+      setMedications(data || []);
+    }
+  };
 
   // nasłuchiwanie realtime
   useEffect(() => {
@@ -458,7 +459,9 @@ const Dashboard = ({ showToast }) => {
                 className="w-full sm:w-72 bg-slate-50 border border-slate-300 text-slate-800 text-lg rounded-lg p-2.5"
               >
                 {cabinets.map(cabinet => (
-                  <option key={cabinet.id_szafki} value={cabinet.id_szafki}>{cabinet.nazwa_szafki}</option>
+                  <option key={cabinet.id_szafki} value={cabinet.id_szafki}>
+                    {cabinet.nazwa_szafki}{cabinet.id_wlasciciela !== currentUserId ? ' - współdzielona' : ''}
+                  </option>
                 ))}
               </select>
               <button onClick={() => setView('addCabinet')} className="p-2.5 bg-slate-100 rounded-lg">+</button>
