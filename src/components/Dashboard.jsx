@@ -17,7 +17,7 @@ const formatQuantity = (quantity, unit) => {
     if (pluralRule === 'few') return `${quantity} sztuki`;
     return `${quantity} sztuk`;
   }
-  
+
   if (unit === 'listek') {
     if (pluralRule === 'one') return '1 listek';
     if (pluralRule === 'few') return `${quantity} listki`;
@@ -35,20 +35,20 @@ const formatQuantity = (quantity, unit) => {
 
 const getDiffDays = (dateString) => {
   const today = new Date();
-  today.setHours(0, 0, 0, 0); 
-  
+  today.setHours(0, 0, 0, 0);
+
   const expDate = new Date(dateString);
   expDate.setHours(0, 0, 0, 0);
-  
+
   return Math.ceil((expDate - today) / (1000 * 60 * 60 * 24));
 };
 
 const formatDaysLeft = (days) => {
   if (days === 0) return 'Koniec ważności dzisiaj!';
   if (days === 1) return 'Został 1 dzień do przeterminowania';
-  
+
   const pluralRule = new Intl.PluralRules('pl-PL').select(Math.abs(days));
-  
+
   if (pluralRule === 'few') {
     return `Zostały ${days} dni do przeterminowania`;
   }
@@ -83,10 +83,10 @@ const Dashboard = ({ showToast }) => {
   useEffect(() => {
     const handleResetToHome = () => setView('list');
     const handleOpenSettings = () => setView('cabinetSettings');
-    
+
     window.addEventListener('resetToHome', handleResetToHome);
     window.addEventListener('openCabinetSettings', handleOpenSettings);
-    
+
     return () => {
       window.removeEventListener('resetToHome', handleResetToHome);
       window.removeEventListener('openCabinetSettings', handleOpenSettings);
@@ -106,7 +106,7 @@ const Dashboard = ({ showToast }) => {
         .select('*')
         .eq('ean', med.ean_leku)
         .single();
-        
+
       if (data && !error) {
         setMedDetails(data);
       }
@@ -142,7 +142,7 @@ const Dashboard = ({ showToast }) => {
         }]);
       }
 
-      setMedications(prev => prev.map(med => 
+      setMedications(prev => prev.map(med =>
         med.id_zasobu === selectedMed.id_zasobu ? { ...med, status: newStatus } : med
       ));
 
@@ -157,74 +157,74 @@ const Dashboard = ({ showToast }) => {
 
   // zmiana ilości leku
   const handleAdjustQuantity = async (direction) => {
-  if (!selectedMed || isConsuming) return;
+    if (!selectedMed || isConsuming) return;
 
-  const currentQty = Number(selectedMed.ilosc) || 0;
-  const step = parseInt(consumeAmount, 10);
+    const currentQty = Number(selectedMed.ilosc) || 0;
+    const step = parseInt(consumeAmount, 10);
 
-  if (isNaN(step) || step <= 0) {
-    showToast?.('Podaj poprawną ilość', 'error');
-    return;
-  }
+    if (isNaN(step) || step <= 0) {
+      if (showToast) showToast('Podaj poprawną ilość', 'error');
+      return;
+    }
 
-  if (direction === 'minus' && step > currentQty) {
-    showToast?.('Nie możesz zabrać więcej niż jest w szafce', 'error');
-    return;
-  }
+    if (direction === 'minus' && step > currentQty) {
+      if (showToast) showToast('Nie możesz zabrać więcej niż jest w szafce', 'error');
+      return;
+    }
 
-  setIsConsuming(true);
+    setIsConsuming(true);
 
-  const nextQty = direction === 'minus' ? currentQty - step : currentQty + step;
-  let nextStatus = selectedMed.status;
+    const nextQty = direction === 'minus' ? currentQty - step : currentQty + step;
+    let nextStatus = selectedMed.status;
 
-  if (direction === 'minus' && nextQty === 0 && selectedMed.status === 'w szafce') {
-    nextStatus = 'zuzyty';
-  } else if (direction === 'plus' && nextQty > 0 && selectedMed.status === 'zuzyty') {
-    nextStatus = 'w szafce';
-  }
+    if (direction === 'minus' && nextQty === 0 && selectedMed.status === 'w szafce') {
+      nextStatus = 'zuzyty';
+    } else if (direction === 'plus' && nextQty > 0 && selectedMed.status === 'zuzyty') {
+      nextStatus = 'w szafce';
+    }
 
-  const { error } = await supabase
-    .from('zasoby')
-    .update({ ilosc: nextQty, status: nextStatus })
-    .eq('id_zasobu', selectedMed.id_zasobu);
+    const { error } = await supabase
+      .from('zasoby')
+      .update({ ilosc: nextQty, status: nextStatus })
+      .eq('id_zasobu', selectedMed.id_zasobu);
 
-  if (error) {
-    showToast?.('Błąd podczas zmiany ilości', 'error');
+    if (error) {
+      if (showToast) showToast('Błąd podczas zmiany ilości', 'error');
+      setIsConsuming(false);
+      return;
+    }
+
+    const { data: { user } } = await supabase.auth.getUser();
+    if (user) {
+      const ile = formatQuantity(step, selectedMed.jednostka);
+      const stan = formatQuantity(nextQty, selectedMed.jednostka);
+      const opis = direction === 'minus'
+        ? `Zabrano ${ile} leku "${selectedMed.nazwa_reczna}" (zostało: ${stan})`
+        : `Dodano ${ile} leku "${selectedMed.nazwa_reczna}" (stan: ${stan})`;
+
+      await supabase.from('logi_aktywnosci').insert([{
+        id_uzytkownika: user.id,
+        id_szafki: selectedCabinet,
+        operacja: 'edycja',
+        szczegoly: opis
+      }]);
+    }
+
+    setMedications(prev => prev.map(med =>
+      med.id_zasobu === selectedMed.id_zasobu ? { ...med, ilosc: nextQty, status: nextStatus } : med
+    ));
+    setSelectedMed(prev => prev ? { ...prev, ilosc: nextQty, status: nextStatus } : null);
+    setConsumeAmount(1);
     setIsConsuming(false);
-    return;
-  }
-
-  const { data: { user } } = await supabase.auth.getUser();
-  if (user) {
-    const ile = formatQuantity(step, selectedMed.jednostka);
-    const stan = formatQuantity(nextQty, selectedMed.jednostka);
-    const opis = direction === 'minus'
-      ? `Zabrano ${ile} leku "${selectedMed.nazwa_reczna}" (zostało: ${stan})`
-      : `Dodano ${ile} leku "${selectedMed.nazwa_reczna}" (stan: ${stan})`;
-
-    await supabase.from('logi_aktywnosci').insert([{
-      id_uzytkownika: user.id,
-      id_szafki: selectedCabinet,
-      operacja: 'edycja',
-      szczegoly: opis
-    }]);
-  }
-
-  setMedications(prev => prev.map(med =>
-    med.id_zasobu === selectedMed.id_zasobu ? { ...med, ilosc: nextQty, status: nextStatus } : med
-  ));
-  setSelectedMed(prev => prev ? { ...prev, ilosc: nextQty, status: nextStatus } : null);
-  setConsumeAmount(1);
-  setIsConsuming(false);
-  showToast?.('Zaktualizowano ilość leku', 'success');
-};
+    if (showToast) showToast('Zaktualizowano ilość leku', 'success');
+  };
 
   //usuwanie leku z bazy
   const confirmDeleteMedication = async () => {
     if (!medToDelete) return;
-    
+
     const { data: { user } } = await supabase.auth.getUser();
-    
+
     if (user) {
       await supabase.from('logi_aktywnosci').insert([{
         id_uzytkownika: user.id,
@@ -242,7 +242,7 @@ const Dashboard = ({ showToast }) => {
     if (!error) {
       setMedications(prev => prev.filter(med => med.id_zasobu !== medToDelete.id_zasobu));
       if (showToast) showToast('Lek został trwale usunięty', 'success');
-      handleCloseMedModal(); 
+      handleCloseMedModal();
     } else {
       if (showToast) showToast('Wystąpił błąd przy usuwaniu leku', 'error');
       setMedToDelete(null);
@@ -253,11 +253,10 @@ const Dashboard = ({ showToast }) => {
   const fetchCabinets = async () => {
     setIsLoading(true);
     const { data: { user } } = await supabase.auth.getUser();
-    
+
     if (!user) return;
     setCurrentUserId(user.id);
 
-    // Pobieranie szafki
     const { data, error } = await supabase
       .from('szafki')
       .select('*')
@@ -276,7 +275,7 @@ const Dashboard = ({ showToast }) => {
     fetchCabinets();
   }, []);
 
-  //Wypisanie leków z szafki
+  // Wypisanie leków z szafki
   const fetchMedications = async () => {
     if (!selectedCabinet || view !== 'list') return;
 
@@ -297,7 +296,7 @@ const Dashboard = ({ showToast }) => {
     const checkLogs = async () => {
       if (!selectedCabinet) return;
       const { data: { user } } = await supabase.auth.getUser();
-      
+
       const { data: log } = await supabase
         .from('logi_aktywnosci')
         .select('data_operacji')
@@ -305,14 +304,14 @@ const Dashboard = ({ showToast }) => {
         .order('data_operacji', { ascending: false })
         .limit(1)
         .single();
-        
+
       const { data: read } = await supabase
         .from('odczyty_logow')
         .select('data_ostatniego_odczytu')
         .eq('id_szafki', selectedCabinet)
         .eq('id_uzytkownika', user.id)
         .single();
-      
+
       const hasNew = log && (!read || new Date(log.data_operacji) > new Date(read.data_ostatniego_odczytu));
       window.dispatchEvent(new CustomEvent('updateNotifications', { detail: hasNew }));
     };
@@ -338,7 +337,7 @@ const Dashboard = ({ showToast }) => {
       const { data: { user } } = await supabase.auth.getUser();
       await supabase.from('odczyty_logow').upsert({ id_uzytkownika: user.id, id_szafki: selectedCabinet, data_ostatniego_odczytu: new Date().toISOString() });
       window.dispatchEvent(new CustomEvent('updateNotifications', { detail: false }));
-      
+
       setIsActivityLogOpen(true);
     };
 
@@ -360,11 +359,11 @@ const Dashboard = ({ showToast }) => {
       await supabase.from('logi_aktywnosci').insert([{
         id_uzytkownika: user.id,
         id_szafki: cabinetData[0].id_szafki,
-        operacja: 'dodanie', 
+        operacja: 'dodanie',
         szczegoly: `Utworzono nową szafkę: ${newCabinetName}`
       }]);
       resetCabinet();
-      setView('list'); 
+      setView('list');
       fetchCabinets();
 
       if (showToast) {
@@ -386,11 +385,9 @@ const Dashboard = ({ showToast }) => {
     .filter(medication => medication.status !== 'w szafce')
     .filter(medication => (medication.nazwa_reczna || '').toLowerCase().includes(searchQuery.toLowerCase()));
 
-
   const MedicationCard = ({ medication, isArchived }) => {
     const diffDays = getDiffDays(medication.data_waznosci);
-    
-    // Kolory w zależności od daty waznosci i statusu
+
     let colors = 'bg-white border-slate-200 text-slate-800';
     if (isArchived) {
       colors = 'bg-slate-50 border-slate-200 text-slate-500 opacity-70';
@@ -399,9 +396,9 @@ const Dashboard = ({ showToast }) => {
     } else if (diffDays <= 14) {
       colors = 'bg-orange-50 border-orange-200 text-orange-900';
     }
-    
+
     return (
-      <div 
+      <div
         onClick={() => handleOpenMedModal(medication)}
         className={`p-4 border rounded-xl shadow-sm mb-3 flex flex-row justify-between items-center transition-colors cursor-pointer hover:shadow-md ${colors}`}
       >
@@ -417,8 +414,7 @@ const Dashboard = ({ showToast }) => {
         <div className="text-right flex flex-col items-end">
           <span className="block text-xs uppercase tracking-wider opacity-60 mb-0.5">Ważność</span>
           <span className="font-bold">{medication.data_waznosci}</span>
-          
-          {/* Wyswietlanie ile zostalo dni waznosci */}
+
           {!isArchived && diffDays < 0 && (
             <span className="text-xs font-semibold text-red-700 bg-red-100/50 px-1.5 py-0.5 rounded mt-1">
               Przeterminowany od {Math.abs(diffDays)} {Math.abs(diffDays) === 1 ? 'dnia' : 'dni'}
@@ -448,18 +444,18 @@ const Dashboard = ({ showToast }) => {
       return <div className="text-center py-10 custom-fade text-slate-500">Brak wybranej szafki.</div>;
     }
     return (
-      <CabinetSettings 
+      <CabinetSettings
         key={`settings-${selectedCabinet}`}
-        cabinetId={selectedCabinet} 
+        cabinetId={selectedCabinet}
         allCabinets={cabinets}
-        onBack={() => setView('list')} 
-        onUpdate={() => fetchCabinets()} 
-        onDelete={() => { 
-          setSelectedCabinet(''); 
-          setView('list'); 
-          fetchCabinets(); 
-        }} 
-        showToast={showToast} 
+        onBack={() => setView('list')}
+        onUpdate={() => fetchCabinets()}
+        onDelete={() => {
+          setSelectedCabinet('');
+          setView('list');
+          fetchCabinets();
+        }}
+        showToast={showToast}
       />
     );
   }
@@ -471,10 +467,10 @@ const Dashboard = ({ showToast }) => {
         <h2 className="text-2xl font-bold text-slate-800 mb-2">Nowa szafka</h2>
         <form onSubmit={handleCabinetSubmit(handleAddCabinet)} noValidate>
           <div className="mb-6">
-            <input 
+            <input
               autoFocus
-              type="text" 
-              {...registerCabinet("newCabinetName", { 
+              type="text"
+              {...registerCabinet("newCabinetName", {
                 required: "Podaj nazwę szafki",
                 validate: value => value.trim() !== '' || "Podaj nazwę szafki"
               })}
@@ -491,15 +487,14 @@ const Dashboard = ({ showToast }) => {
       </div>
     );
   }
-  
-  // Wyświetlenie formularza dodawania leku
+
   if (view === 'addMedication') {
     return (
-      <AddMedication 
+      <AddMedication
         key="view-add-medication"
-        cabinetId={selectedCabinet} 
-        onSuccess={() => setView('list')} 
-        onCancel={() => setView('list')} 
+        cabinetId={selectedCabinet}
+        onSuccess={() => setView('list')}
+        onCancel={() => setView('list')}
         showToast={showToast}
       />
     );
@@ -508,11 +503,11 @@ const Dashboard = ({ showToast }) => {
   {/*Główna zawartość dashboardu*/}
   return (
     <div key="view-main-list" className="max-w-3xl mx-auto mt-6 p-4 custom-fade">
-      
+
       {cabinets.length === 0 ? (
         <div className="p-8 bg-white border border-slate-200 rounded-xl shadow-sm text-center">
           <h2 className="text-xl font-bold text-slate-800 mb-2">Brak szafek</h2>
-          <button 
+          <button
             onClick={() => setView('addCabinet')}
             className="bg-slate-900 text-white px-6 py-3 rounded-xl font-medium"
           >
@@ -524,7 +519,7 @@ const Dashboard = ({ showToast }) => {
           <div className="w-full sm:w-auto">
             <label className="text-sm font-medium text-slate-500 mb-1.5 block">Wybierz szafkę:</label>
             <div className="flex gap-2">
-              <select 
+              <select
                 value={selectedCabinet}
                 onChange={(e) => setSelectedCabinet(e.target.value)}
                 className="w-full sm:w-72 bg-slate-50 border border-slate-300 text-slate-800 text-lg rounded-lg p-2.5"
@@ -538,20 +533,20 @@ const Dashboard = ({ showToast }) => {
               <button onClick={() => setView('addCabinet')} className="p-2.5 bg-slate-100 rounded-lg">+</button>
             </div>
           </div>
-          <button 
-  onClick={() => setView('addMedication')} 
-  className="w-full sm:w-auto bg-slate-900 text-white px-6 py-3 rounded-xl font-medium"
->
-  + Dodaj lek
-</button>
+          <button
+            onClick={() => setView('addMedication')}
+            className="w-full sm:w-auto bg-slate-900 text-white px-6 py-3 rounded-xl font-medium"
+          >
+            + Dodaj lek
+          </button>
         </div>
       )}
-      
+
       {cabinets.length > 0 && (
         <>
           {/* wyszukiwarka lekow */}
           <div className="mb-6">
-            <input 
+            <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -566,7 +561,7 @@ const Dashboard = ({ showToast }) => {
           </div>
 
           <div className="mb-8">
-            <button 
+            <button
               onClick={() => setIsListActive(!isListActive)}
               className="w-full flex items-center justify-between mb-4 p-2 -ml-2 rounded-lg hover:bg-slate-100 transition-colors"
             >
@@ -588,7 +583,7 @@ const Dashboard = ({ showToast }) => {
           </div>
 
           <div>
-            <button 
+            <button
               onClick={() => setShowArchive(!showArchive)}
               className="w-full bg-slate-100 hover:bg-slate-200 text-slate-600 p-4 rounded-xl border border-slate-200 flex justify-between items-center transition-colors font-medium"
             >
@@ -614,9 +609,9 @@ const Dashboard = ({ showToast }) => {
       {/* Szczegóły leku modal*/}
       {isModalOpen && selectedMed && (
         <div key="view-med-modal" className="fixed inset-0 z-[60] flex items-center justify-center p-4 sm:p-6 bg-slate-900/40 custom-fade" onClick={handleCloseMedModal}>
-          
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh] border border-slate-200" onClick={(e) => e.stopPropagation()}>
-            
+
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh] border border-slate-200" onClick={(e) => e.stopPropagation()}>
+
             <div className="p-5 sm:p-6 border-b border-slate-100 flex justify-between items-start bg-slate-50/50 shrink-0">
               <div>
                 <h2 className="text-xl font-bold text-slate-800">
@@ -624,17 +619,16 @@ const Dashboard = ({ showToast }) => {
                 </h2>
                 <p className="text-sm font-medium text-slate-500 mt-1">EAN: {selectedMed.ean_leku || 'Brak powiązania'}</p>
               </div>
-              <button 
-                onClick={handleCloseMedModal} 
+              <button
+                onClick={handleCloseMedModal}
                 className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
               >
                 <X className="w-6 h-6" />
               </button>
             </div>
 
-            
             <div className="p-5 sm:p-6 overflow-y-auto">
-              
+
               <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-3">Szczegóły w szafce</h3>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8 bg-slate-50 p-4 rounded-xl border border-slate-100">
                 <div>
@@ -653,13 +647,21 @@ const Dashboard = ({ showToast }) => {
 
               <div className="mb-8 bg-slate-50 p-4 rounded-xl border border-slate-100">
                 <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2">
+                  Zmień ilość leku
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
                     type="number"
                     min="1"
                     value={consumeAmount}
                     onChange={(e) => setConsumeAmount(e.target.value)}
                     className="w-24 px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-medium text-slate-800 outline-none focus:ring-2 focus:ring-slate-900"
                   />
+                  <span className="text-sm text-slate-500">{selectedMed.jednostka}</span>
+                  <div className="ml-auto flex items-center gap-2">
                     <button
+                      type="button"
+                      onClick={() => handleAdjustQuantity('minus')}
                       disabled={isConsuming || Number(selectedMed.ilosc) <= 0}
                       className="px-4 py-2 bg-white border border-slate-300 text-slate-800 text-sm font-medium rounded-xl hover:bg-slate-100 transition-colors disabled:opacity-50"
                     >
@@ -688,7 +690,7 @@ const Dashboard = ({ showToast }) => {
                     <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Substancja czynna</div>
                     <div className="text-sm font-medium text-slate-800">{medDetails.substancja_czynna || '-'}</div>
                   </div>
-                  
+
                   <div className="grid grid-cols-2 gap-4 pt-2 border-t border-slate-100">
                     <div>
                       <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Dawka</div>
@@ -707,14 +709,13 @@ const Dashboard = ({ showToast }) => {
                       <div className="text-sm font-medium text-slate-800">{medDetails.ilosc_tabletek || '-'}</div>
                     </div>
                   </div>
-                  
-                  
+
                   {medDetails.ulotka_url && (
                     <div className="pt-3">
-                      <a 
-                        href={medDetails.ulotka_url} 
-                        target="_blank" 
-                        rel="noreferrer" 
+                      <a
+                        href={medDetails.ulotka_url}
+                        target="_blank"
+                        rel="noreferrer"
                         className="inline-flex items-center justify-center w-full sm:w-auto px-5 py-2.5 bg-slate-900 text-white text-sm font-medium rounded-xl hover:bg-slate-800 transition-colors shadow-sm gap-2"
                       >
                         Pobierz ulotkę (PDF)
@@ -728,18 +729,17 @@ const Dashboard = ({ showToast }) => {
                 </div>
               )}
 
-              
               <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-3 flex items-center gap-2">
                 <ImageIcon className="w-4 h-4 text-slate-400" />
                 Zdjęcie opakowania
               </h3>
-              
+
               {selectedMed.zdjecie_url ? (
-                  <img 
-                    src={selectedMed.zdjecie_url} 
-                    alt="Zdjęcie leku" 
-                    className="w-full h-full object-contain" 
-                  />
+                <img
+                  src={selectedMed.zdjecie_url}
+                  alt="Zdjęcie leku"
+                  className="w-full h-full object-contain"
+                />
               ) : (
                 <div className="text-sm text-slate-500 mb-4">
                   Brak zdjęcia leku w szafce.
@@ -749,16 +749,16 @@ const Dashboard = ({ showToast }) => {
 
             {/* dolna stopka  */}
             <div className="p-4 sm:p-5 border-t border-slate-100 bg-slate-50 flex flex-col sm:flex-row justify-between items-center gap-3 shrink-0">
-              <button 
+              <button
                 onClick={() => setMedToDelete(selectedMed)}
                 className="w-full sm:w-auto px-4 py-2.5 bg-white border border-slate-200 text-red-600 hover:bg-red-50 text-sm font-medium rounded-xl transition-colors shadow-sm"
               >
                 Usuń lek
               </button>
-              
+
               <div className="flex items-center gap-2 w-full sm:w-auto">
                 <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider hidden sm:block">Zmień status:</span>
-                <select 
+                <select
                   value={selectedMed.status}
                   onChange={(e) => changeMedicationStatus(e.target.value)}
                   className="w-full sm:w-auto px-4 py-2.5 bg-white border border-slate-300 text-slate-800 text-sm font-medium rounded-xl outline-none cursor-pointer focus:ring-2 focus:ring-slate-900 shadow-sm"
@@ -776,11 +776,12 @@ const Dashboard = ({ showToast }) => {
       )}
 
       {isActivityLogOpen && (
-        <ActivityLog 
-          cabinetId={selectedCabinet} 
-          onClose={() => setIsActivityLogOpen(false)} 
+        <ActivityLog
+          cabinetId={selectedCabinet}
+          onClose={() => setIsActivityLogOpen(false)}
         />
       )}
+
       {medToDelete && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/40 custom-fade" onClick={() => setMedToDelete(null)}>
           <div className="bg-white p-6 rounded-2xl shadow-xl max-w-sm w-full" onClick={(e) => e.stopPropagation()}>
@@ -789,14 +790,14 @@ const Dashboard = ({ showToast }) => {
               Czy na pewno chcesz trwale usunąć ten lek z bazy? Zniknie on również z archiwum. Tej operacji nie można cofnąć.
             </p>
             <div className="flex gap-3">
-              <button 
-                onClick={() => setMedToDelete(null)} 
+              <button
+                onClick={() => setMedToDelete(null)}
                 className="flex-1 px-4 py-3 border border-slate-200 text-slate-700 font-medium rounded-xl hover:bg-slate-50 transition-colors"
               >
                 Anuluj
               </button>
-              <button 
-                onClick={confirmDeleteMedication} 
+              <button
+                onClick={confirmDeleteMedication}
                 className="flex-1 px-4 py-3 bg-red-600 text-white font-medium rounded-xl hover:bg-red-700 transition-colors"
               >
                 Tak, usuń
