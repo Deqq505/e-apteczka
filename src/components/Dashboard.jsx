@@ -75,6 +75,10 @@ const Dashboard = ({ showToast }) => {
 
   const { register: registerCabinet, handleSubmit: handleCabinetSubmit, reset: resetCabinet, formState: { errors: cabinetErrors, isSubmitting: isCabinetSubmitting } } = useForm();
   const [currentUserId, setCurrentUserId] = useState(null);
+
+  const [consumeAmount, setConsumeAmount] = useState(1);
+  const [isConsuming, setIsConsuming] = useState(false);
+
   // Nasłuchiwanie na logo z Headera
   useEffect(() => {
     const handleResetToHome = () => setView('list');
@@ -93,7 +97,8 @@ const Dashboard = ({ showToast }) => {
   const handleOpenMedModal = async (med) => {
     setSelectedMed(med);
     setIsModalOpen(true);
-    setMedDetails(null); 
+    setMedDetails(null);
+    setConsumeAmount(1);
 
     if (med.ean_leku) {
       const { data, error } = await supabase
@@ -113,6 +118,8 @@ const Dashboard = ({ showToast }) => {
     setSelectedMed(null);
     setMedDetails(null);
     setMedToDelete(null);
+    setConsumeAmount(1);
+    setIsConsuming(false);
   };
 
   // Zmiana statusu i przenoszenie leku
@@ -147,7 +154,71 @@ const Dashboard = ({ showToast }) => {
       if (showToast) showToast('Wystąpił błąd przy zmianie statusu', 'error');
     }
   };
-  
+
+  // zmiana ilości leku
+  const handleAdjustQuantity = async (direction) => {
+  if (!selectedMed || isConsuming) return;
+
+  const currentQty = Number(selectedMed.ilosc) || 0;
+  const step = parseInt(consumeAmount, 10);
+
+  if (isNaN(step) || step <= 0) {
+    showToast?.('Podaj poprawną ilość', 'error');
+    return;
+  }
+
+  if (direction === 'minus' && step > currentQty) {
+    showToast?.('Nie możesz zabrać więcej niż jest w szafce', 'error');
+    return;
+  }
+
+  setIsConsuming(true);
+
+  const nextQty = direction === 'minus' ? currentQty - step : currentQty + step;
+  let nextStatus = selectedMed.status;
+
+  if (direction === 'minus' && nextQty === 0 && selectedMed.status === 'w szafce') {
+    nextStatus = 'zuzyty';
+  } else if (direction === 'plus' && nextQty > 0 && selectedMed.status === 'zuzyty') {
+    nextStatus = 'w szafce';
+  }
+
+  const { error } = await supabase
+    .from('zasoby')
+    .update({ ilosc: nextQty, status: nextStatus })
+    .eq('id_zasobu', selectedMed.id_zasobu);
+
+  if (error) {
+    showToast?.('Błąd podczas zmiany ilości', 'error');
+    setIsConsuming(false);
+    return;
+  }
+
+  const { data: { user } } = await supabase.auth.getUser();
+  if (user) {
+    const ile = formatQuantity(step, selectedMed.jednostka);
+    const stan = formatQuantity(nextQty, selectedMed.jednostka);
+    const opis = direction === 'minus'
+      ? `Zabrano ${ile} leku "${selectedMed.nazwa_reczna}" (zostało: ${stan})`
+      : `Dodano ${ile} leku "${selectedMed.nazwa_reczna}" (stan: ${stan})`;
+
+    await supabase.from('logi_aktywnosci').insert([{
+      id_uzytkownika: user.id,
+      id_szafki: selectedCabinet,
+      operacja: 'edycja',
+      szczegoly: opis
+    }]);
+  }
+
+  setMedications(prev => prev.map(med =>
+    med.id_zasobu === selectedMed.id_zasobu ? { ...med, ilosc: nextQty, status: nextStatus } : med
+  ));
+  setSelectedMed(prev => prev ? { ...prev, ilosc: nextQty, status: nextStatus } : null);
+  setConsumeAmount(1);
+  setIsConsuming(false);
+  showToast?.('Zaktualizowano ilość leku', 'success');
+};
+
   //usuwanie leku z bazy
   const confirmDeleteMedication = async () => {
     if (!medToDelete) return;
@@ -580,7 +651,32 @@ const Dashboard = ({ showToast }) => {
                 </div>
               </div>
 
-              
+              <div className="mb-8 bg-slate-50 p-4 rounded-xl border border-slate-100">
+                <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2">
+                    type="number"
+                    min="1"
+                    value={consumeAmount}
+                    onChange={(e) => setConsumeAmount(e.target.value)}
+                    className="w-24 px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-medium text-slate-800 outline-none focus:ring-2 focus:ring-slate-900"
+                  />
+                    <button
+                      disabled={isConsuming || Number(selectedMed.ilosc) <= 0}
+                      className="px-4 py-2 bg-white border border-slate-300 text-slate-800 text-sm font-medium rounded-xl hover:bg-slate-100 transition-colors disabled:opacity-50"
+                    >
+                      - Zabierz
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAdjustQuantity('plus')}
+                      disabled={isConsuming}
+                      className="px-4 py-2 bg-slate-900 text-white text-sm font-medium rounded-xl hover:bg-slate-800 transition-colors disabled:opacity-50"
+                    >
+                      + Dodaj
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-3">Szczegóły z rejestru</h3>
               {medDetails ? (
                 <div className="space-y-4 mb-8">
